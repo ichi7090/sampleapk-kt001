@@ -1,6 +1,3 @@
-# sampleapk-kt001
-ａｎｄｒｏｉｄ開発ひな形
-
 # Android Single-Activity / 1-Screen-1-File Template
 
 外部ライブラリやXMLレイアウトに依存せず、Android標準SDKのViewコード生成のみで構築するAndroidアプリテンプレートです。  
