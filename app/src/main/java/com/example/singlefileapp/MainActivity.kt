@@ -1,22 +1,35 @@
 package com.example.singlefileapp
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.TypedValue
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.Toast
 import java.net.HttpURLConnection
 import java.net.URL
 
+// 各画面が共通で実装するインターフェース（タイトルやメニューをActionBarへ渡すため）
+interface AppScreen {
+    val title: String
+    fun buildView(): View
+    fun onCreateOptionsMenu(menu: Menu) {}
+    fun onOptionsItemSelected(item: MenuItem): Boolean = false
+}
+
 class MainActivity : Activity() {
 
     private lateinit var screenContainer: FrameLayout
-    private val backStack = ArrayDeque<() -> View>()
-    private var currentScreenFactory: (() -> View)? = null
+    private val backStack = ArrayDeque<() -> AppScreen>()
+    private var currentScreenFactory: (() -> AppScreen)? = null
+    private var currentScreen: AppScreen? = null
 
     val mainHandler = Handler(Looper.getMainLooper())
     lateinit var prefs: SharedPreferences
@@ -29,33 +42,54 @@ class MainActivity : Activity() {
         screenContainer = FrameLayout(this)
         setContentView(screenContainer)
 
-        // 初期画面（メイン画面）を表示
-        navigateTo(addToBackStack = false) { MainScreen(this).buildView() }
+        navigateTo(addToBackStack = false) { MainScreen(this) }
     }
 
-    /**
-     * 画面を切り替える共通メソッド
-     * @param addToBackStack trueの場合、端末の戻るボタンで前の画面に戻れるように履歴へ積む
-     * @param screenFactory 表示する画面のViewを生成するラムダ
-     */
-    fun navigateTo(addToBackStack: Boolean = true, screenFactory: () -> View) {
+    fun navigateTo(addToBackStack: Boolean = true, screenFactory: () -> AppScreen) {
         if (addToBackStack && currentScreenFactory != null) {
             backStack.addLast(currentScreenFactory!!)
         }
         currentScreenFactory = screenFactory
-        screenContainer.removeAllViews()
-        screenContainer.addView(screenFactory())
+        renderScreen(screenFactory())
     }
 
-    /**
-     * 1つ前の画面へ戻る
-     */
     fun goBack(): Boolean {
         val prevFactory = backStack.removeLastOrNull() ?: return false
         currentScreenFactory = prevFactory
-        screenContainer.removeAllViews()
-        screenContainer.addView(prevFactory())
+        renderScreen(prevFactory())
         return true
+    }
+
+    private fun renderScreen(screen: AppScreen) {
+        currentScreen = screen
+        // ActionBarにタイトルと「戻る矢印（階層があるときのみ）」を設定
+        actionBar?.apply {
+            title = screen.title
+            setDisplayHomeAsUpEnabled(backStack.isNotEmpty())
+        }
+        // 右上オプションメニューを再構築
+        invalidateOptionsMenu()
+
+        screenContainer.removeAllViews()
+        screenContainer.addView(screen.buildView())
+    }
+
+    // システム標準の右上メニュー構築
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        currentScreen?.onCreateOptionsMenu(menu)
+        return true
+    }
+
+    // システム標準の左上「←」および右上メニュータップ時の処理
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == android.R.id.home) {
+            goBack()
+            return true
+        }
+        if (currentScreen?.onOptionsItemSelected(item) == true) {
+            return true
+        }
+        return super.onOptionsItemSelected(item)
     }
 
     @Suppress("DEPRECATION")
@@ -66,8 +100,27 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
-    // 共通ユーティリティ（設定保存・通知・通信）
+    // 標準UIヘルパー（dp換算・ダイアログ・トースト・設定）
     // ==========================================
+
+    /** dp値を端末解像度に応じたpxへ変換する */
+    fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
+    }
+
+    fun showAlert(title: String, message: String) {
+        mainHandler.post {
+            AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("OK", null)
+                .show()
+        }
+    }
 
     fun getSetting(key: String, defaultValue: String = ""): String {
         return prefs.getString(key, defaultValue) ?: defaultValue
